@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/leaflease-core",
+    "crates/leaflease-crypto",
+    "crates/leaflease-store",
+    "crates/leaflease-hsm",
+    "crates/leaflease-cli",
+    "xtask",
+]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.88"
+authors = ["Abdelrhman Fikri"]
+repository = "https://github.com/abdelrhman2148/leaflease"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ciborium = "0.2"
+sha2 = "0.10"
+thiserror = "1"
+hex = "0.4"
+zeroize = { version = "1", features = ["alloc"] }
+uuid = { version = "=1.11.1", features = ["v7", "serde"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "std"] }
+getrandom = "0.2"
+fs4 = "0.12"
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+hmac = "0.12"
+ureq = { version = "2", default-features = false }
+cryptoki = "0.12"
+proptest = "1"
+tempfile = "3"
+toml = "0.8"
+lms-signature = "=0.1.0-rc.2"
+signature = "2"
+subtle = "2"

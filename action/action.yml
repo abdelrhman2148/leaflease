@@ -1,0 +1,110 @@
+name: leaflease
+description: >
+  Lease a disjoint LMS index range, sign files, and close the lease.
+  Software mode is not an SP 800-208 module. Set binary-path to skip the
+  release download when you are testing a local build.
+
+inputs:
+  key-id:
+    description: sha256 of the LMS public key, 64 hex characters
+    required: true
+  backend:
+    description: file:// or s3:// ledger URL
+    required: true
+  count:
+    description: leaves to lease
+    required: false
+    default: "1"
+  files:
+    description: shell glob of files to sign
+    required: true
+  format:
+    description: raw is the only format in this build
+    required: false
+    default: raw
+  holder:
+    description: lease holder. Default is repo@run_id@attempt
+    required: false
+    default: ""
+  version:
+    description: release tag to download when binary-path is empty
+    required: false
+    default: "0.1.0"
+  binary-path:
+    description: path to a leaflease binary. Skips download and gh attestation.
+    required: false
+    default: ""
+  config:
+    description: leaflease.toml with the pinned ledger public key
+    required: false
+    default: leaflease.toml
+
+runs:
+  using: composite
+  steps:
+    - name: Install leaflease
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        BINARY_PATH: ${{ inputs.binary-path }}
+      run: |
+        set -euo pipefail
+        if [ -n "$BINARY_PATH" ]; then
+          echo "LEAFLEASE=$BINARY_PATH" >> "$GITHUB_ENV"
+          exit 0
+        fi
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64) asset="leaflease-x86_64-unknown-linux-gnu.tar.gz" ;;
+          Linux-aarch64) asset="leaflease-aarch64-unknown-linux-gnu.tar.gz" ;;
+          Darwin-x86_64) asset="leaflease-x86_64-apple-darwin.tar.gz" ;;
+          Darwin-arm64) asset="leaflease-aarch64-apple-darwin.tar.gz" ;;
+          *) echo "no published binary for this runner; pass binary-path" >&2; exit 1 ;;
+        esac
+        url="https://github.com/abdelrhman2148/leaflease/releases/download/v${VERSION}/${asset}"
+        curl -fsSL -o "$RUNNER_TEMP/leaflease.tgz" "$url"
+        curl -fsSL -o "$RUNNER_TEMP/leaflease.tgz.sha256" "${url}.sha256"
+        (cd "$RUNNER_TEMP" && sha256sum -c leaflease.tgz.sha256)
+        gh attestation verify "$RUNNER_TEMP/leaflease.tgz" --owner abdelrhman2148
+        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/leaflease.tgz"
+        echo "LEAFLEASE=$RUNNER_TEMP/leaflease" >> "$GITHUB_ENV"
+
+    - name: Sign
+      shell: bash
+      env:
+        KEY_ID: ${{ inputs.key-id }}
+        BACKEND: ${{ inputs.backend }}
+        COUNT: ${{ inputs.count }}
+        FILES: ${{ inputs.files }}
+        FORMAT: ${{ inputs.format }}
+        HOLDER: ${{ inputs.holder }}
+        CONFIG: ${{ inputs.config }}
+      run: |
+        set -euo pipefail
+        if [ "$FORMAT" != "raw" ]; then
+          echo "only format=raw is in this build" >&2
+          exit 2
+        fi
+        holder="${HOLDER:-${GITHUB_REPOSITORY}@${GITHUB_RUN_ID}@${GITHUB_RUN_ATTEMPT}}"
+        mkdir -p "$RUNNER_TEMP/leaflease-out"
+        "$LEAFLEASE" --config "$CONFIG" --backend "$BACKEND" lease acquire \
+          --key "$KEY_ID" --count "$COUNT" --holder "$holder" \
+          --key-file "${LEAFLEASE_KEY_FILE:?set LEAFLEASE_KEY_FILE to the software key, or use an HSM outside this action}" \
+          --out "$RUNNER_TEMP/cursor.json"
+        shopt -s nullglob
+        # shellcheck disable=SC2086
+        for f in $FILES; do
+          "$LEAFLEASE" --config "$CONFIG" --backend "$BACKEND" sign \
+            --cursor "$RUNNER_TEMP/cursor.json" --in "$f" \
+            --out "$RUNNER_TEMP/leaflease-out/$(basename "$f").sig" --format raw
+        done
+        "$LEAFLEASE" --config "$CONFIG" --backend "$BACKEND" lease close \
+          --cursor "$RUNNER_TEMP/cursor.json"
+        "$LEAFLEASE" --config "$CONFIG" --backend "$BACKEND" status --key "$KEY_ID" | tee "$GITHUB_STEP_SUMMARY"
+        mkdir -p leaflease-sigs
+        cp -a "$RUNNER_TEMP/leaflease-out/." leaflease-sigs/
+
+    - name: Upload signatures
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: leaflease-signatures
+        path: leaflease-sigs/

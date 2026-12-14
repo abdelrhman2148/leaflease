@@ -1,0 +1,27 @@
+[package]
+name = "leaflease-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "File, S3, and in-memory ledgers for leaflease. Hosted is a stub."
+
+[dependencies]
+leaflease-core = { path = "../leaflease-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ciborium = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+hex = { workspace = true }
+ed25519-dalek = { workspace = true }
+getrandom = { workspace = true, features = ["std"] }
+fs4 = { workspace = true }
+hmac = { workspace = true }
+ureq = { version = "2", default-features = false, features = ["tls"] }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
