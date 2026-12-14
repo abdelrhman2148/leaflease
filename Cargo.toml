@@ -33,7 +33,7 @@ getrandom = "0.2"
 fs4 = "0.12"
 clap = { version = "4", features = ["derive", "env"] }
 tracing = "0.1"
-hmac = "0.12"
+hmac = "0.13"
 ureq = { version = "2", default-features = false }
 cryptoki = "0.12"
 proptest = "1"
