@@ -1,0 +1,23 @@
+[package]
+name = "leaflease-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+leaflease-core = { path = "../crates/leaflease-core" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "decode_records"
+path = "fuzz_targets/decode_records.rs"
+doc = false
+
+[[bin]]
+name = "decode_value"
+path = "fuzz_targets/decode_value.rs"
+doc = false

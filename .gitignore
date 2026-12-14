@@ -1,0 +1,13 @@
+/target
+**/*.ll
+**/*.ll.pub
+**/*.sig
+!crates/leaflease-crypto/tests/vectors/*.sig
+**/*.receipt.json
+**/*.pending
+**/*.lock
+!Cargo.lock
+leaflease.toml
+cursor.json
+.leaflease/
+examples/firmware-signing-ci/.demo/

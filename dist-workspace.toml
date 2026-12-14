@@ -1,0 +1,24 @@
+[workspace]
+members = ["cargo:."]
+
+# Release config only. Homebrew and the GHCR image are cut from this MVP.
+# `cargo dist generate` writes the tag workflow; this file is the source of truth.
+[dist]
+cargo-dist-version = "0.28.0"
+ci = "github"
+installers = ["shell"]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+github-attestations = true
+pr-run-mode = "skip"
+unix-archive = ".tar.gz"
+windows-archive = ".zip"
+# SBOM and cosign run in the generated workflow. No image, no Homebrew tap.
+install-updater = false
