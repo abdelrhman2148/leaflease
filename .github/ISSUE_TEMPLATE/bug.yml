@@ -20,7 +20,7 @@ body:
     attributes:
       label: Version
       description: git tag, commit, or `leaflease --version`.
-      placeholder: v0.1.0
+      placeholder: v0.1.1
     validations:
       required: true
   - type: dropdown

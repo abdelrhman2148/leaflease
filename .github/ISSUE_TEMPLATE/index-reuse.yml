@@ -28,6 +28,6 @@ body:
     id: version
     attributes:
       label: Version
-      placeholder: v0.1.0
+      placeholder: v0.1.1
     validations:
       required: true

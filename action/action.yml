@@ -29,7 +29,7 @@ inputs:
   version:
     description: release tag to download when binary-path is empty
     required: false
-    default: "0.1.0"
+    default: "0.1.1"
   binary-path:
     description: path to a leaflease binary. Skips download and gh attestation.
     required: false
