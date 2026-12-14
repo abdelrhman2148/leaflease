@@ -1,0 +1,63 @@
+name: action-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.88.0
+      - name: Build leaflease
+        run: cargo build -p leaflease-cli
+      - name: Init a ledger and a small LMS key
+        run: |
+          set -euo pipefail
+          bin="$PWD/target/debug/leaflease"
+          "$bin" init --backend "file://$PWD/ledger"
+          "$bin" keygen --scheme lms-sha256-m32-h5-w4 --out "$PWD/key.ll" | tee keygen.txt
+          key_id="$(awk -F= '/^key_id=/{print $2}' keygen.txt)"
+          test -n "$key_id"
+          printf 'firmware-v1' > firmware.bin
+          echo "KEY_ID=$key_id" >> "$GITHUB_ENV"
+          echo "LEAFLEASE_KEY_FILE=$PWD/key.ll" >> "$GITHUB_ENV"
+          echo "LEAFLEASE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Sign with the composite action
+        uses: ./action
+        with:
+          key-id: ${{ env.KEY_ID }}
+          backend: file://${{ github.workspace }}/ledger
+          files: firmware.bin
+          count: "1"
+          binary-path: ${{ github.workspace }}/target/debug/leaflease
+      - name: Verify the signature and refuse a reused index
+        run: |
+          set -euo pipefail
+          bin="$LEAFLEASE_BIN"
+          "$bin" verify --pub key.ll.pub --in firmware.bin --sig leaflease-sigs/firmware.bin.sig
+          test -f leaflease-sigs/firmware.bin.sig.receipt.json
+
+          # A second lease, then a rolled-back cursor, must not spend the same leaf again.
+          "$bin" lease acquire --key "$KEY_ID" --count 2 --holder e2e \
+            --key-file "$LEAFLEASE_KEY_FILE" --out cursor.json
+          printf 'one' > one.bin
+          printf 'two' > two.bin
+          "$bin" sign --cursor cursor.json --in one.bin --out one.bin.sig
+          cp cursor.json cursor.old.json
+          "$bin" sign --cursor cursor.json --in two.bin --out two.bin.sig
+          cp cursor.old.json cursor.json
+          set +e
+          "$bin" sign --cursor cursor.json --in two.bin --out reuse.bin.sig
+          code=$?
+          set -e
+          test "$code" -eq 11
+          test ! -e reuse.bin.sig

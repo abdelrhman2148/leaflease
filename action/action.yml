@@ -61,11 +61,11 @@ runs:
           *) echo "no published binary for this runner; pass binary-path" >&2; exit 1 ;;
         esac
         url="https://github.com/abdelrhman2148/leaflease/releases/download/v${VERSION}/${asset}"
-        curl -fsSL -o "$RUNNER_TEMP/leaflease.tgz" "$url"
-        curl -fsSL -o "$RUNNER_TEMP/leaflease.tgz.sha256" "${url}.sha256"
-        (cd "$RUNNER_TEMP" && sha256sum -c leaflease.tgz.sha256)
-        gh attestation verify "$RUNNER_TEMP/leaflease.tgz" --owner abdelrhman2148
-        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/leaflease.tgz"
+        curl -fsSL -o "$RUNNER_TEMP/$asset" "$url"
+        curl -fsSL -o "$RUNNER_TEMP/$asset.sha256" "${url}.sha256"
+        (cd "$RUNNER_TEMP" && sha256sum -c "$asset.sha256")
+        gh attestation verify "$RUNNER_TEMP/$asset" --owner abdelrhman2148
+        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$asset"
         echo "LEAFLEASE=$RUNNER_TEMP/leaflease" >> "$GITHUB_ENV"
 
     - name: Sign
