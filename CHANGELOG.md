@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.0
+## 0.1.1
+
+v0.1.0 was an internal pre-release tag with no published artifacts. It stays on the old commit. This is the first release that publishes binaries.
 
 - The file backend is the supported ledger. Its refusal of tmpfs, ramfs, and overlay reads `/proc/self/mountinfo` and is Linux-only.
 - The S3 backend is experimental. It has only been tested against the in-process S3-compatible server in `leaflease-store`, not against real AWS S3.

@@ -38,15 +38,15 @@ Not for a FIPS 140-3 validated LMS module, XMSS, wolfBoot, MCUboot, or COSE wrap
 0.1 is not published to crates.io. Install from git:
 
 ```bash
-cargo install --git https://github.com/abdelrhman2148/leaflease --tag v0.1.0 leaflease-cli
+cargo install --git https://github.com/abdelrhman2148/leaflease --tag v0.1.1 leaflease-cli
 ```
 
-Release archives, once the v0.1.0 release exists, are `leaflease-<target>.tar.gz` with a root-level `leaflease` binary and a sibling `.sha256` file. Check the checksum, then the attestation. Example for Linux x86_64:
+Release archives, once the v0.1.1 release exists, are `leaflease-<target>.tar.gz` with a root-level `leaflease` binary and a sibling `.sha256` file. Check the checksum, then the attestation. Example for Linux x86_64:
 
 ```bash
 asset=leaflease-x86_64-unknown-linux-gnu.tar.gz
-curl -fsSL -O "https://github.com/abdelrhman2148/leaflease/releases/download/v0.1.0/${asset}"
-curl -fsSL -O "https://github.com/abdelrhman2148/leaflease/releases/download/v0.1.0/${asset}.sha256"
+curl -fsSL -O "https://github.com/abdelrhman2148/leaflease/releases/download/v0.1.1/${asset}"
+curl -fsSL -O "https://github.com/abdelrhman2148/leaflease/releases/download/v0.1.1/${asset}.sha256"
 sha256sum -c "${asset}.sha256"
 gh attestation verify "$asset" --owner abdelrhman2148
 tar -xzf "$asset"
@@ -65,7 +65,7 @@ jobs:
     environment: firmware-signing
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: abdelrhman2148/leaflease/action@v0.1.0
+      - uses: abdelrhman2148/leaflease/action@v0.1.1
         env:
           LEAFLEASE_KEY_FILE: ${{ secrets.LEAFLEASE_SOFTWARE_KEY }}
         with:
