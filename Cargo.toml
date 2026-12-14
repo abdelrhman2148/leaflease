@@ -38,7 +38,7 @@ ureq = { version = "2", default-features = false }
 cryptoki = "0.12"
 proptest = "1"
 tempfile = "3"
-toml = "0.8"
+toml = "1.2"
 lms-signature = "=0.1.0-rc.2"
 signature = "2"
 subtle = "2"
