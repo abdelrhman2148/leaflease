@@ -15,7 +15,13 @@ jobs:
     permissions:
       security-events: write
       id-token: write
+      # Private repos need these reads or GraphQL ListCommits fails with
+      # "Resource not accessible by integration".
       contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+      checks: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -24,4 +30,6 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
-          publish_results: true
+          # This repo stays private. The public Scorecard API does not accept
+          # those results; the analysis itself still runs.
+          publish_results: false
