@@ -1,0 +1,41 @@
+name: Bug
+description: Something fails, crashes, or disagrees with the documented exit codes.
+title: "bug: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a suspected reused leaf index, use the "Possible index reuse" template and read SECURITY.md. Do not put private keys or ledger secrets in this issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, the exit code, and what you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: git tag, commit, or `leaflease --version`.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options:
+        - file
+        - s3 (experimental, local server only)
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true

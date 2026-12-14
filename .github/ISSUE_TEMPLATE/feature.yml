@@ -1,0 +1,22 @@
+name: Feature
+description: A change that is not a bug and not a suspected index reuse.
+title: "feature: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        0.1 is early. XMSS, wolfBoot, MCUboot, COSE, a hosted ledger, and real-AWS S3 are not in this build. See the README table "Built and not built".
+  - type: textarea
+    id: what
+    attributes:
+      label: What should leaflease do
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why this is not already covered
+    validations:
+      required: false

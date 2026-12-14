@@ -1,12 +1,93 @@
 # leaflease
 
-leaflease keeps post-quantum stateful hash-based signature keys from ever using the same one-time leaf twice. LMS (RFC 8554, NIST SP 800-208) spends a leaf index on every signature. Two CI jobs, a restored disk, or a crash that retries the same index silently destroys the key. leaflease is the ledger, the CI glue, and the evidence that the index was reserved before anyone signed.
+[![CI](https://github.com/abdelrhman2148/leaflease/actions/workflows/ci.yml/badge.svg)](https://github.com/abdelrhman2148/leaflease/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/abdelrhman2148/leaflease/badge)](https://scorecard.dev/viewer/?uri=github.com/abdelrhman2148/leaflease)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+**0.1, early.** [What is not built yet](#built-and-not-built).
+
+leaflease keeps post-quantum stateful hash-based signature keys from ever using the same one-time leaf twice. LMS ([RFC 8554](https://www.rfc-editor.org/rfc/rfc8554), [NIST SP 800-208](https://csrc.nist.gov/pubs/sp/800/208/final)) spends a leaf index on every signature. Two CI jobs, a restored disk, or a crash that retries the same index silently destroys the key. leaflease is the ledger, the CI glue, and the evidence that the index was reserved before anyone signed. [CNSA 2.0 FAQ](https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF).
 
 **This is not a FIPS-validated module.** NIST SP 800-208 requires key generation and signing inside a FIPS 140-3 Level 3 (or higher) hardware module. For those deployments leaflease is the vendor-neutral state ledger around an HSM (PKCS#11): it does not hold the private key. Software signing is for labs, OSS, and commercial devices that are not asking for a validated module. The CLI prints that warning in software mode.
 
 CNSA 2.0 disallows HSS and XMSS^MT. leaflease manages many single-tree LMS keys and gives each HSM or region a non-overlapping index range. It does not implement multi-tree signatures, and it does not implement LMS math. Software mode wraps RustCrypto `lms-signature` 0.1.0-rc.2 and checks it against the RFC 8554 Appendix F vectors.
 
 Apache-2.0. Personal project of Abdelrhman Fikri, separate from any employer.
+
+## Who it is for
+
+For a person or a CI job that must not spend the same LMS leaf twice, including after a crash or a restore. Software mode is for labs, open source, and devices that are not asking for a validated module. The ledger is also the record around an HSM, once that module can sign.
+
+Not for a FIPS 140-3 validated LMS module, XMSS, wolfBoot, MCUboot, or COSE wrapping, or a hosted multi-writer service. Not for production AWS S3: that backend is experimental and has not been run against real AWS.
+
+## Built and not built
+
+| | 0.1 |
+| --- | --- |
+| File ledger, leases, crash-safe software sign, verify, backup and restore | Built |
+| HSM | Open, login, and find only. No `C_Sign` |
+| LMS parameter sets | Three small ones: `lms-sha256-m32-h5-w4`, `lms-sha256-m32-h5-w8`, `lms-sha256-m32-h10-w4` |
+| XMSS | Not built |
+| wolfBoot, MCUboot, COSE | Not built. `--format` other than `raw` fails |
+| Hosted ledger | Not built. `hosted:` is parsed and rejected |
+| S3 | Experimental. Tested only against the in-process S3-compatible server, not real AWS S3 |
+| File backend refuses tmpfs, ramfs, and overlay | Linux only. It reads `/proc/self/mountinfo`. Other operating systems skip that check |
+
+## Install
+
+0.1 is not published to crates.io. Install from git:
+
+```bash
+cargo install --git https://github.com/abdelrhman2148/leaflease --tag v0.1.0 leaflease-cli
+```
+
+Release archives, once the v0.1.0 release exists, are `leaflease-<target>.tar.gz` with a root-level `leaflease` binary and a sibling `.sha256` file. Check the checksum, then the attestation. Example for Linux x86_64:
+
+```bash
+asset=leaflease-x86_64-unknown-linux-gnu.tar.gz
+curl -fsSL -O "https://github.com/abdelrhman2148/leaflease/releases/download/v0.1.0/${asset}"
+curl -fsSL -O "https://github.com/abdelrhman2148/leaflease/releases/download/v0.1.0/${asset}.sha256"
+sha256sum -c "${asset}.sha256"
+gh attestation verify "$asset" --owner abdelrhman2148
+tar -xzf "$asset"
+```
+
+The other archives are `leaflease-aarch64-unknown-linux-gnu.tar.gz`, `leaflease-x86_64-apple-darwin.tar.gz`, and `leaflease-aarch64-apple-darwin.tar.gz`. On macOS, `shasum -a 256 -c` checks the same file when `sha256sum` is not installed.
+
+## GitHub Action
+
+Put the software private key in an Environment secret, and turn on required reviewers for that Environment so a person approves the job before GitHub will expose the secret. The action does not create the key.
+
+```yaml
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    environment: firmware-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: abdelrhman2148/leaflease/action@v0.1.0
+        env:
+          LEAFLEASE_KEY_FILE: ${{ secrets.LEAFLEASE_SOFTWARE_KEY }}
+        with:
+          key-id: "<64 hex characters from keygen>"
+          backend: file://${{ github.workspace }}/ledger
+          files: firmware.bin
+          count: "1"
+```
+
+The ledger has to exist already (`leaflease init`). `binary-path` skips the release download and the attestation check. See [action/README.md](action/README.md).
+
+## FAQ
+
+**Is this a FIPS module?** No. Software mode prints that. SP 800-208 signing for a validated module happens in the HSM. leaflease records the index.
+
+**Will `--hsm` sign?** It opens a PKCS#11 session, logs in, and looks up the key. It does not call `C_Sign`. SoftHSM2 has no LMS mechanism, and the test expects that refusal.
+
+**Which schemes work?** The three small LMS sets in the table above. SHA-256/192, HSS, XMSS, and heights 15 and above are refused with an explanation.
+
+**Is S3 safe to point at AWS?** Not yet. It has only been tested against the local in-process server.
+
+**Why did restore refuse my backup?** A cold backup does not open as a live ledger. `restore` needs `--evidence` or `--i-accept-burn N` with N at least 1. An old cursor then fails with exit 13.
 
 ## Quickstart
 
@@ -133,7 +214,7 @@ leaflease sign --hsm 'pkcs11:token=LABEL;object=KEY;module=/usr/lib/softhsm/libs
 
 Without `mechanism=0x...` the command refuses to call `C_Sign`. SoftHSM2 has no LMS mechanism; the test in `leaflease-hsm` initializes a token and expects that refusal. A module whose counter is ahead of the ledger gets the gap burned and exit 11 after the observation is durable.
 
-## Decisions that differ from the build spec
+## Design choices
 
 - **MSRV is 1.88**, not 1.82. `lms-signature` 0.1.0-rc.2 is edition 2024 (Rust 1.85) and its `sha2` 0.11 stack wants 1.88.
 - **Software schemes** are `lms-sha256-m32-h5-w4` (quickstart, 32 leaves), `lms-sha256-m32-h5-w8` (RFC 8554 leaf), and `lms-sha256-m32-h10-w4` (RFC 8554 top public key). SHA-256/192, HSS, XMSS, and heights 15+ are refused with an explanation. The library rebuilds the whole tree on every load, so H20 keygen is not practical here and is not reimplemented.
@@ -149,7 +230,7 @@ Without `mechanism=0x...` the command refuses to call `C_Sign`. SoftHSM2 has no 
 
 | Item | Why |
 | --- | --- |
-| Homebrew tap, GHCR/Docker image | Spec says cut these first. `dist-workspace.toml` builds archives and asks for GitHub attestations. No tap, no image. |
+| Homebrew tap, GHCR/Docker image | No tap and no image. The release workflow publishes four `.tar.gz` archives and asks for GitHub attestations once the repository is public. |
 | wolfBoot, COSE, MCUboot adapters | Spec says cut the adapter and keep raw signatures. `--format` other than `raw` errors. |
 | Hosted Cloudflare ledger | Out of scope. The trait and the `hosted:` URL are the seam. |
 | Utimaco simulator | SoftHSM2 is what this environment can run. It proves session open and fail-closed behavior, not an LMS `C_Sign`. |
@@ -166,4 +247,4 @@ cargo test --workspace
 
 CI runs those, plus `cargo-deny` and `cargo-audit`. See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Release shape is [dist-workspace.toml](dist-workspace.toml). This tree does not cut a GitHub release by itself.
+`.github/workflows/release.yml` is the workflow that publishes a tag. It builds the four archives named above, each with a root-level `leaflease` binary and a `.sha256` file. [dist-workspace.toml](dist-workspace.toml) lists those same targets. It does not replace that workflow.
