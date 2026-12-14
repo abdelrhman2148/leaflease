@@ -9,7 +9,7 @@ inputs:
     description: sha256 of the LMS public key, 64 hex characters
     required: true
   backend:
-    description: file:// or s3:// ledger URL
+    description: file:// or s3:// ledger URL. s3:// is experimental and has not been tested against real AWS S3.
     required: true
   count:
     description: leaves to lease

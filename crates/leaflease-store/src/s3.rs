@@ -1,8 +1,8 @@
 //! S3 conditional writes (If-Match / If-None-Match) via a small SigV4 client.
 //!
-//! Point `LEAFLEASE_S3_ENDPOINT` at MinIO or any path-style S3. The official
-//! MinIO binary URLs returned HTTP 410 on 2026-12-14, so tests use
-//! [`Emulator`], an in-process conditional-write server that checks SigV4.
+//! Experimental. Tests use [`Emulator`], an in-process conditional-write server.
+//! This client has not been run against real AWS S3. When `AWS_SESSION_TOKEN`
+//! is set it is signed and sent as `x-amz-security-token`.
 
 use crate::engine::{Backend, Loaded};
 use crate::error::{Result, StoreError};
@@ -23,6 +23,7 @@ pub struct S3Config {
     pub endpoint: Option<String>,
     pub access_key: String,
     pub secret_key: String,
+    pub session_token: Option<String>,
 }
 
 impl S3Config {
@@ -43,6 +44,9 @@ impl S3Config {
         let endpoint = std::env::var("LEAFLEASE_S3_ENDPOINT").ok();
         let access_key = std::env::var("AWS_ACCESS_KEY_ID").unwrap_or_default();
         let secret_key = std::env::var("AWS_SECRET_ACCESS_KEY").unwrap_or_default();
+        let session_token = std::env::var("AWS_SESSION_TOKEN")
+            .ok()
+            .filter(|token| !token.is_empty());
         Ok(Self {
             bucket,
             prefix,
@@ -50,6 +54,7 @@ impl S3Config {
             endpoint,
             access_key,
             secret_key,
+            session_token,
         })
     }
 }
@@ -153,6 +158,8 @@ fn put_object(cfg: &S3Config, key: &str, body: &[u8], cond: PutCond<'_>) -> Resu
     };
     match request(cfg, "PUT", key, body, Some(&extra))? {
         HttpStatus::Ok { etag, .. } => Ok(Some(etag)),
+        // 412 and 409 are a lost race. The ledger retries them the same way
+        // the file backend's compare-and-swap conflict is retried.
         HttpStatus::Precondition => Err(StoreError::Conflict),
         HttpStatus::Missing => Err(StoreError::Conflict),
         HttpStatus::Other(code, text) => Err(StoreError::Io(format!("s3 PUT {code}: {text}"))),
@@ -176,6 +183,10 @@ fn request(
     let (url, host, uri) = location(cfg, key)?;
     let amz_date = amz_now();
     let extra_slice: &[_] = extra.map(|e| e.as_slice()).unwrap_or(&[]);
+    let session = cfg
+        .session_token
+        .as_deref()
+        .filter(|token| !token.is_empty());
     let signed = sigv4::sign(&SignRequest {
         method,
         uri: &uri,
@@ -184,6 +195,7 @@ fn request(
         region: &cfg.region,
         access_key: &cfg.access_key,
         secret_key: &cfg.secret_key,
+        session_token: session,
         amz_date: &amz_date,
         payload: body,
         extra: extra_slice,
@@ -195,6 +207,9 @@ fn request(
         ("Authorization".into(), signed.authorization),
         ("Content-Length".into(), body.len().to_string()),
     ];
+    if let Some(token) = session {
+        headers.push(("x-amz-security-token".into(), token.to_string()));
+    }
     for (name, value) in extra_slice {
         headers.push((header_title(name), (*value).to_string()));
     }
@@ -371,7 +386,7 @@ fn parse_response(raw: &[u8]) -> Result<HttpStatus> {
     match code {
         200 | 201 => Ok(HttpStatus::Ok { etag, body }),
         404 => Ok(HttpStatus::Missing),
-        412 => Ok(HttpStatus::Precondition),
+        409 | 412 => Ok(HttpStatus::Precondition),
         other => Ok(HttpStatus::Other(
             other,
             String::from_utf8_lossy(&body).to_string(),
@@ -392,6 +407,17 @@ pub struct Emulator {
 
 impl Emulator {
     pub fn start(region: &str, access_key: &str, secret_key: &str) -> Self {
+        Self::start_with_conflict_status(region, access_key, secret_key, 412)
+    }
+
+    /// `conflict_status` is what a failed If-Match / If-None-Match returns.
+    /// AWS uses both 409 and 412 for a lost conditional write.
+    fn start_with_conflict_status(
+        region: &str,
+        access_key: &str,
+        secret_key: &str,
+        conflict_status: u16,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind emulator");
         let port = listener.local_addr().expect("addr").port();
         let origin = format!("http://127.0.0.1:{port}");
@@ -417,6 +443,7 @@ impl Emulator {
                         &region,
                         &access_key,
                         &secret_key,
+                        conflict_status,
                     ) {
                         let _ = write_status(&mut stream, 400, "", e.as_bytes());
                     }
@@ -437,6 +464,7 @@ fn handle_conn(
     region: &str,
     access_key: &str,
     secret_key: &str,
+    conflict_status: u16,
 ) -> std::result::Result<(), String> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -487,6 +515,7 @@ fn handle_conn(
     if let Some(v) = headers.get("if-none-match") {
         extra.push(("if-none-match", v.clone()));
     }
+    let session = headers.get("x-amz-security-token").map(String::as_str);
     let extra_ref: Vec<(&str, &str)> = extra.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let signed = sigv4::sign(&SignRequest {
         method: &method,
@@ -496,6 +525,7 @@ fn handle_conn(
         region,
         access_key,
         secret_key,
+        session_token: session,
         amz_date: &amz_date,
         payload: &body,
         extra: &extra_ref,
@@ -526,14 +556,14 @@ fn handle_conn(
         return Ok(());
     }
     if headers.get("if-none-match").map(String::as_str) == Some("*") && map.contains_key(&uri) {
-        write_status(stream, 412, "", b"exists")?;
+        write_status(stream, conflict_status, "", b"exists")?;
         return Ok(());
     }
     if let Some(token) = headers.get("if-match") {
         match map.get(&uri) {
             Some(obj) if &obj.etag == token => {}
             _ => {
-                write_status(stream, 412, "", b"etag")?;
+                write_status(stream, conflict_status, "", b"etag")?;
                 return Ok(());
             }
         }
@@ -563,6 +593,7 @@ fn write_status(
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         412 => "Precondition Failed",
         _ => "Error",
     };
@@ -586,9 +617,29 @@ fn write_status(
 mod tests {
     use super::*;
 
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn unix_epoch_formats_as_1970() {
         assert_eq!(amz_from_unix(0), "19700101T000000Z");
+    }
+
+    #[test]
+    fn from_url_reads_aws_session_token() {
+        let _guard = ENV_LOCK.lock().expect("env lock");
+        std::env::set_var("AWS_ACCESS_KEY_ID", "AKID");
+        std::env::set_var("AWS_SECRET_ACCESS_KEY", "secret");
+        std::env::set_var("AWS_SESSION_TOKEN", "session-token-example");
+        let cfg = S3Config::from_url("s3://bucket/prefix").unwrap();
+        assert_eq!(cfg.session_token.as_deref(), Some("session-token-example"));
+        std::env::set_var("AWS_SESSION_TOKEN", "");
+        let empty = S3Config::from_url("s3://bucket/prefix").unwrap();
+        assert!(empty.session_token.is_none());
+        std::env::remove_var("AWS_SESSION_TOKEN");
+        std::env::remove_var("AWS_ACCESS_KEY_ID");
+        std::env::remove_var("AWS_SECRET_ACCESS_KEY");
+        let unset = S3Config::from_url("s3://bucket/prefix").unwrap();
+        assert!(unset.session_token.is_none());
     }
 
     #[test]
@@ -601,6 +652,7 @@ mod tests {
             endpoint: Some(emu.origin.clone()),
             access_key: "AKID".into(),
             secret_key: "secret".into(),
+            session_token: None,
         };
         let etag = put_object(&cfg, "keys/one/snapshot.cbor", b"v1", PutCond::Create)
             .unwrap()
@@ -613,6 +665,60 @@ mod tests {
         assert!(matches!(err, StoreError::Conflict));
         let got = get_object(&cfg, "keys/one/snapshot.cbor").unwrap().unwrap();
         assert_eq!(got.body, b"v2");
+    }
+
+    #[test]
+    fn conditional_put_409_is_a_retryable_conflict() {
+        let emu = Emulator::start_with_conflict_status("us-east-1", "AKID", "secret", 409);
+        let cfg = S3Config {
+            bucket: "leaflease".into(),
+            prefix: "keys/race".into(),
+            region: "us-east-1".into(),
+            endpoint: Some(emu.origin.clone()),
+            access_key: "AKID".into(),
+            secret_key: "secret".into(),
+            session_token: None,
+        };
+        put_object(&cfg, "keys/race/snapshot.cbor", b"v1", PutCond::Create)
+            .unwrap()
+            .unwrap();
+        let lost_create = put_object(&cfg, "keys/race/snapshot.cbor", b"v2", PutCond::Create);
+        assert!(
+            matches!(lost_create, Err(StoreError::Conflict)),
+            "409 If-None-Match must be a conflict, not I/O: {lost_create:?}"
+        );
+        let lost_match = put_object(
+            &cfg,
+            "keys/race/snapshot.cbor",
+            b"v3",
+            PutCond::Match("\"stale\""),
+        );
+        assert!(
+            matches!(lost_match, Err(StoreError::Conflict)),
+            "409 If-Match must be a conflict, not I/O: {lost_match:?}"
+        );
+        let got = get_object(&cfg, "keys/race/snapshot.cbor")
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.body, b"v1");
+    }
+
+    #[test]
+    fn session_token_is_sent_on_the_request() {
+        let emu = Emulator::start("us-east-1", "AKID", "secret");
+        let cfg = S3Config {
+            bucket: "leaflease".into(),
+            prefix: "keys/sts".into(),
+            region: "us-east-1".into(),
+            endpoint: Some(emu.origin.clone()),
+            access_key: "AKID".into(),
+            secret_key: "secret".into(),
+            session_token: Some("session-token-example".into()),
+        };
+        let etag = put_object(&cfg, "keys/sts/snapshot.cbor", b"v1", PutCond::Create)
+            .expect("signed session token must be accepted")
+            .unwrap();
+        assert!(!etag.is_empty());
     }
 
     #[test]
@@ -631,6 +737,7 @@ mod tests {
             endpoint: Some(emu.origin.clone()),
             access_key: "AKID".into(),
             secret_key: "secret".into(),
+            session_token: None,
         };
         let backend = S3Backend::new(cfg).unwrap();
         let seed = random_seed().unwrap();

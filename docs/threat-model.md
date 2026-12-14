@@ -33,8 +33,8 @@ leaflease's job is one invariant: a leaf index of a stateful hash-based key is h
 
 - NIST SP 800-208 compliance of software signatures. Key generation and signing for a validated module happen inside the HSM. leaflease is the ledger and the evidence around that module.
 - A malicious holder of the software private key who signs without leaflease. The tool cannot stop a key that has left the process.
-- A hot directory that was copied byte for byte and used as a second file backend. The file backend is single-host. Copies go through `backup` / `restore`, or you use S3 conditional writes.
-- An attacker who replaces the S3 snapshot *and* the ledger signing secret, and also the client's pinned public key. The pin in `leaflease.toml` is the out-of-band check.
+- A hot directory that was copied byte for byte and used as a second file backend. The file backend is single-host, and its tmpfs refusal is Linux-only. Copies go through `backup` / `restore`. The S3 backend's conditional writes are experimental and have only been tested against a local S3-compatible test server, not against real AWS S3.
+- An attacker who replaces the S3 snapshot *and* the ledger signing secret, and also the client's pinned public key. The pin in `leaflease.toml` is the out-of-band check. That S3 path is experimental.
 - Multi-tree HSS and XMSS^MT. CNSA 2.0 disallows them. Scale with many single-tree keys and disjoint ranges (`plan sectorize`).
 - FIPS 140 validation. Nothing in this repository is a validated module.
 

@@ -1,6 +1,8 @@
 //! Ledgers that make a leaf index durable before anyone may sign with it.
 //!
-//! File and S3 are real. `hosted:` is accepted and fails closed: the hosted
+//! The file backend is the supported ledger. The S3 backend is experimental:
+//! it has only been tested against the in-process server in this crate, not
+//! against real AWS S3. `hosted:` is accepted and fails closed: the hosted
 //! tier is phase 2, and [`engine::Backend`] is the extension point.
 
 #![forbid(unsafe_code)]
