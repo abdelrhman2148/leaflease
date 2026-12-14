@@ -63,7 +63,11 @@ runs:
         url="https://github.com/abdelrhman2148/leaflease/releases/download/v${VERSION}/${asset}"
         curl -fsSL -o "$RUNNER_TEMP/$asset" "$url"
         curl -fsSL -o "$RUNNER_TEMP/$asset.sha256" "${url}.sha256"
-        (cd "$RUNNER_TEMP" && sha256sum -c "$asset.sha256")
+        if command -v sha256sum >/dev/null; then
+          (cd "$RUNNER_TEMP" && sha256sum -c "$asset.sha256")
+        else
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c "$asset.sha256")
+        fi
         gh attestation verify "$RUNNER_TEMP/$asset" --owner abdelrhman2148
         tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$asset"
         echo "LEAFLEASE=$RUNNER_TEMP/leaflease" >> "$GITHUB_ENV"

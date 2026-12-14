@@ -1,0 +1,33 @@
+name: Possible index reuse
+description: A leaf index may have been signed more than once, or a signature appeared before the ledger commit.
+title: "possible index reuse: "
+labels:
+  - security
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [SECURITY.md](https://github.com/abdelrhman2148/leaflease/blob/main/SECURITY.md) first.
+
+        A bug that reissues a leaf, writes a signature before the commit is durable, or accepts a restored backup as current is a vulnerability. Until a fix is released, report it with GitHub private vulnerability reporting (Security, Advisories, Report a vulnerability). Do not open a public issue for an unfixed reuse bug, and do not paste private keys, seeds, or ledger secrets.
+  - type: checkboxes
+    id: read-security
+    attributes:
+      label: Before you continue
+      options:
+        - label: I read SECURITY.md. If this is an unfixed reuse bug, I will use private vulnerability reporting instead of this public issue.
+          required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you observed
+      description: Exit code, whether two signatures share an index, and the backend (file or S3). No key material.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: v0.1.0
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security policy
+    url: https://github.com/abdelrhman2148/leaflease/blob/main/SECURITY.md
+    about: Suspected index reuse is a vulnerability. Read this before opening a public issue.
