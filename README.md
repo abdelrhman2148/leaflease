@@ -69,7 +69,7 @@ leaflease --backend "file://$PWD/restored" sign --cursor cursor.json \
 | 2 | usage, or a bad argument |
 | 10 | lease or sector exhausted |
 | 11 | clone suspected, poisoned cursor, trust-pin mismatch, cold backup, HSM counter jumped |
-| 12 | durability probe failed, or the filesystem is tmpfs/overlay without `--allow-volatile` |
+| 12 | durability probe failed, or (Linux only) the filesystem is tmpfs/overlay without `--allow-volatile`. Other operating systems do not read `/proc/self/mountinfo`, so this check does not run. |
 | 13 | epoch mismatch (a restore killed this lease) |
 | 20 | backend compare-and-swap conflict after retries |
 | 30 | reuse, or the hash chain / head signature does not verify |
@@ -78,7 +78,7 @@ leaflease --backend "file://$PWD/restored" sign --cursor cursor.json \
 
 ## How a sign stays single-use
 
-1. The ledger compare-and-swaps a lease: high water only moves forward, under a file lock or S3 `If-Match`.
+1. The ledger compare-and-swaps a lease: high water only moves forward, under a file lock or, on the experimental S3 backend, `If-Match`. That S3 path has only been tested against a local S3-compatible server, not real AWS S3.
 2. The local cursor's `next` is fsynced to `i+1` before `sign_at`.
 3. The ledger records `IndexReserved` for `i`. A second reservation is clone-suspected.
 4. The signer checks that the signature's first four bytes (LMS `q`) equal `i`, and that it verifies.
@@ -92,7 +92,7 @@ A crash in the middle wastes `i`. That is intentional.
 | --- | --- |
 | `leaflease-core` | No I/O. State machine, hash chain, invariants, property tests. |
 | `leaflease-crypto` | `lms-signature` wrapper. `sign_at(index)` only. |
-| `leaflease-store` | File ledger, S3 conditional writes, memory ledger. `hosted:` fails closed. |
+| `leaflease-store` | File ledger, experimental S3 conditional writes (local test server only, not real AWS S3), memory ledger. `hosted:` fails closed. |
 | `leaflease-hsm` | PKCS#11 open/login/find. No LMS mechanism means no `C_Sign`. |
 | `leaflease-cli` | The `leaflease` binary. |
 
@@ -100,20 +100,26 @@ A crash in the middle wastes `i`. That is intentional.
 
 ## Threat model
 
-See [docs/threat-model.md](docs/threat-model.md). Short version: we burn a leaf we might have used. We do not claim to stop someone who copied the software private key and signed outside leaflease. The file backend is one host; copies of a *hot* directory are a second authority. Use `backup` (marked cold) or S3.
+See [docs/threat-model.md](docs/threat-model.md). Short version: we burn a leaf we might have used. We do not claim to stop someone who copied the software private key and signed outside leaflease. The file backend is one host; copies of a *hot* directory are a second authority. Use `backup` (marked cold). The S3 backend is experimental and has only been tested against a local S3-compatible test server, not against real AWS S3.
 
 The Ed25519 ledger key detects corruption of the log. Pin `ledger_public` from `leaflease.toml` out of band of the bucket. Someone who can replace the snapshot, the secret, *and* that pin can forge history.
 
 ## S3
 
+The S3 backend is experimental. It has only been tested against the in-process S3-compatible server in `leaflease-store`, not against real AWS S3.
+
 ```bash
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
-export LEAFLEASE_S3_ENDPOINT=http://127.0.0.1:9000   # MinIO, path-style
+# Optional temporary credentials. When set, the token is sent as
+# x-amz-security-token and included in the SigV4 signed headers.
+# That signing is covered by a unit test, not by a call to AWS.
+export AWS_SESSION_TOKEN=...
+export LEAFLEASE_S3_ENDPOINT=http://127.0.0.1:9000   # path-style, local only
 export LEAFLEASE_S3_REGION=us-east-1
 leaflease init --backend s3://bucket/prefix
 ```
 
-The signing seed is stored in the bucket so every writer can append. Treat the bucket as sensitive. Tests use an in-process conditional-write server because the MinIO binary URLs returned HTTP 410 on 14 Dec 2026. The client still speaks `If-Match` / `If-None-Match` and checks a published AWS SigV4 example.
+The signing seed is stored in the bucket so every writer can append. Treat the bucket as sensitive. A lost conditional write (HTTP 409 or 412) is a retryable conflict, the same outcome the file backend uses. See [docs/live-s3.md](docs/live-s3.md).
 
 `hosted:` is parsed and rejected. The `Backend` trait is where a Durable Object ledger would plug in. That service is not in this build.
 
@@ -135,7 +141,7 @@ Without `mechanism=0x...` the command refuses to call `C_Sign`. SoftHSM2 has no 
 - **High water is per sector.** One global cursor cannot represent disjoint regions.
 - **An equal observed index is clone-suspected**, not only a strictly higher one.
 - **Safety gap** is 1024 (or 1% of the tree, if larger) only when the tree has at least 4096 leaves. Smaller trees burn 1% so a restore of the 32-leaf dev key does not exhaust it. Never less than one leaf. `--safety-gap` overrides it.
-- **S3** is a small SigV4 client, not `aws-sdk-s3`.
+- **S3** is a small SigV4 client, not `aws-sdk-s3`. It is experimental and has not been tested against real AWS S3.
 - **No `cisco/hash-sigs` FFI.** The RFC vectors are verified by the wrapped library, which is the cross-check in this build. Botan’s LMS vectors are not full signatures.
 - **Audit exits 30** on reuse, matching the exit-code table.
 

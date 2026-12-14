@@ -2,7 +2,10 @@
 //!
 //! A byte-for-byte copy of a hot directory is a second authority. This backend
 //! is the single-host ledger. Mark backups with `leaflease backup` (cold) and
-//! import them only through `restore`. Multi-writer hosts use the S3 backend.
+//! import them only through `restore`.
+//!
+//! The tmpfs/ramfs/overlay refusal reads `/proc/self/mountinfo`. That file
+//! exists on Linux. Other operating systems skip the check.
 
 use crate::engine::{Backend, Loaded};
 use crate::error::{io, Result, StoreError};

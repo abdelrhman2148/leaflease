@@ -4,7 +4,7 @@ Composite action: acquire a lease, sign each file with a raw LMS signature, clos
 
 Leases from one ledger do not overlap, so two jobs can sign the same key without a concurrency group. A concurrency group per key still wastes fewer leaves when a job is cancelled mid-lease.
 
-Software keys belong in a GitHub Environment with required reviewers. S3 credentials should be an OIDC role (`LEAFLEASE_S3_ENDPOINT` plus the usual AWS env vars), not a long-lived key in the repo. This action does not mint AWS credentials.
+Software keys belong in a GitHub Environment with required reviewers. The S3 backend is experimental and has only been tested against leaflease's in-process S3 server, not against real AWS S3. The client reads `AWS_SESSION_TOKEN` and sends it as a signed `x-amz-security-token` when that variable is set; a unit test covers the signature, and no AWS call has been made. This action does not mint credentials and does not perform an OIDC exchange. Pass `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and, for temporary credentials, `AWS_SESSION_TOKEN` yourself.
 
 `binary-path` skips the release download. Until a GitHub release exists, that is how CI in this repo would call the action. The download path checks a `.sha256` file and `gh attestation verify`.
 

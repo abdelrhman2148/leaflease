@@ -26,6 +26,8 @@ pub struct SignRequest<'a> {
     pub region: &'a str,
     pub access_key: &'a str,
     pub secret_key: &'a str,
+    /// Temporary credential token. Sent and signed as `x-amz-security-token` when set.
+    pub session_token: Option<&'a str>,
     /// `YYYYMMDDTHHMMSSZ`.
     pub amz_date: &'a str,
     pub payload: &'a [u8],
@@ -41,6 +43,9 @@ pub fn sign(req: &SignRequest<'_>) -> SignedHeaders {
         ("x-amz-content-sha256", &content_sha256),
         ("x-amz-date", req.amz_date),
     ];
+    if let Some(token) = req.session_token.filter(|token| !token.is_empty()) {
+        headers.push(("x-amz-security-token", token));
+    }
     headers.extend_from_slice(req.extra);
     headers.sort_by(|a, b| a.0.cmp(b.0));
     headers.dedup_by(|a, b| a.0 == b.0);
@@ -152,6 +157,7 @@ mod tests {
             region: "us-east-1",
             access_key: "AKIAIOSFODNN7EXAMPLE",
             secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            session_token: None,
             amz_date: "20130524T000000Z",
             payload: b"",
             extra: &[("range", "bytes=0-9")],
@@ -167,6 +173,49 @@ mod tests {
             "{}",
             signed.authorization
         );
+    }
+
+    /// Independent HMAC of the AWS sample key with a session token in the canonical headers.
+    #[test]
+    fn session_token_is_included_in_the_signature() {
+        let signed = sign(&SignRequest {
+            method: "GET",
+            uri: "/test.txt",
+            query: "",
+            host: "examplebucket.s3.amazonaws.com",
+            region: "us-east-1",
+            access_key: "AKIAIOSFODNN7EXAMPLE",
+            secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            session_token: Some("session-token-example"),
+            amz_date: "20130524T000000Z",
+            payload: b"",
+            extra: &[],
+        });
+        assert!(
+            signed.authorization.contains(
+                "SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token"
+            ),
+            "{}",
+            signed.authorization
+        );
+        assert!(signed.authorization.ends_with(
+            "Signature=ecff6faa4d424961cd3b115bf16956a952a731c24a6c748356ed36a4015aed98"
+        ));
+        let without = sign(&SignRequest {
+            method: "GET",
+            uri: "/test.txt",
+            query: "",
+            host: "examplebucket.s3.amazonaws.com",
+            region: "us-east-1",
+            access_key: "AKIAIOSFODNN7EXAMPLE",
+            secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            session_token: None,
+            amz_date: "20130524T000000Z",
+            payload: b"",
+            extra: &[],
+        });
+        assert!(!without.authorization.contains("x-amz-security-token"));
+        assert_ne!(signed.authorization, without.authorization);
     }
 
     #[test]

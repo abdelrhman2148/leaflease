@@ -1,25 +1,13 @@
-# Live S3 integration test
+# S3 backend status
 
-`crates/leaflease-store/tests/live_s3.rs` talks to a real S3 bucket. It does not run unless every variable below is set. `cargo test` without them prints `skip:` and exits 0. CI does not set them.
+The S3 backend is experimental. It has only been tested against the in-process S3-compatible server in `crates/leaflease-store/src/s3.rs`, not against real AWS S3.
 
-The test:
+There is no live AWS integration test in v0.1. Do not point the client at a real bucket expecting that path to have been exercised.
 
-1. Creates a ledger with `If-None-Match: *`, then repeats that create and expects a conflict.
-2. Updates the snapshot with `If-Match`, then repeats the write with the previous etag and expects a conflict.
-3. Starts four writers at once, plus the writer from step 2, and checks that the five leases cover indexes `0..5` with no index issued twice.
+What the local server covers:
 
-Objects are left under `s3://$LEAFLEASE_S3_LIVE_BUCKET/leaflease-live/<unix-nanos>/` (`snapshot.cbor` and `ledger-key.secret`). The signing key is in the bucket. Delete that prefix when you are done. Use a bucket you control.
+- SigV4, including `x-amz-security-token` when `AWS_SESSION_TOKEN` is set. The signature is also checked by a unit test in `sigv4.rs`. That is not an AWS call. This action and this crate do not mint OIDC credentials; a workflow that already has temporary credentials can pass `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`.
+- Conditional create (`If-None-Match: *`) and conditional update (`If-Match`).
+- HTTP 409 and HTTP 412 on a lost conditional write. Both are `StoreError::Conflict`. The ledger retries that the same way it retries a file-backend compare-and-swap conflict (bounded, no extra sleep).
 
-## Run
-
-```bash
-LEAFLEASE_S3_LIVE_BUCKET=your-bucket \
-AWS_ACCESS_KEY_ID=... \
-AWS_SECRET_ACCESS_KEY=... \
-AWS_REGION=us-east-1 \
-cargo test -p leaflease-store --test live_s3 -- --nocapture
-```
-
-`LEAFLEASE_S3_REGION` overrides `AWS_REGION` (default `us-east-1`). Set `LEAFLEASE_S3_ENDPOINT` only for a path-style endpoint such as MinIO. Leave it unset for AWS.
-
-The bucket must allow `PutObject` with `If-None-Match` and `If-Match`. The caller needs `s3:GetObject` and `s3:PutObject` on `leaflease-live/*`.
+`cargo test -p leaflease-store` runs those checks. It does not need AWS credentials and it does not open a network connection except to `127.0.0.1`.
