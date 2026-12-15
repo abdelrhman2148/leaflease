@@ -5,6 +5,8 @@ on:
     - cron: "30 1 * * 1"
   push:
     branches: [main]
+  # The main ruleset requires this job's "analysis" check on pull requests.
+  pull_request:
 
 permissions:
   contents: read
