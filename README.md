@@ -63,10 +63,14 @@ jobs:
   sign:
     runs-on: ubuntu-latest
     environment: firmware-signing
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: abdelrhman2148/leaflease/action@v0.1.1
         env:
+          GH_TOKEN: ${{ github.token }}
           LEAFLEASE_KEY_FILE: ${{ secrets.LEAFLEASE_SOFTWARE_KEY }}
         with:
           key-id: "<64 hex characters from keygen>"
@@ -75,7 +79,7 @@ jobs:
           count: "1"
 ```
 
-The ledger has to exist already (`leaflease init`). `binary-path` skips the release download and the attestation check. See [action/README.md](action/README.md).
+The ledger has to exist already (`leaflease init`). The action needs `GH_TOKEN` to verify the release attestation (not needed with `binary-path`). `binary-path` skips the release download and the attestation check. See [action/README.md](action/README.md).
 
 ## FAQ
 
